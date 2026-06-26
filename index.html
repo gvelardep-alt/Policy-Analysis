@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Lupa de Pólizas · Unidad Arequipa</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/lucide@latest"></script>
+<style>
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  ::-webkit-scrollbar { height: 8px; width: 8px; }
+  ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+  [data-action] { cursor: pointer; }
+</style>
+</head>
+<body class="bg-slate-50 text-slate-900">
+
+<!-- ENCABEZADO -->
+<header class="border-b border-slate-200 bg-white">
+  <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-5">
+    <div class="flex items-center gap-3">
+      <div class="grid h-10 w-10 place-items-center rounded-xl bg-slate-900 text-white">
+        <i data-lucide="scan-line" class="h-5 w-5"></i>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-lg font-semibold tracking-tight">Lupa de Pólizas</h1>
+          <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-200">Unidad Arequipa</span>
+        </div>
+        <p class="text-xs text-slate-500">Sube una póliza en PDF y obtén su radiografía en segundos.</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      <div id="view-tabs" class="hidden rounded-xl border border-slate-200 bg-slate-50 p-1"></div>
+      <button data-action="clear-all" id="clear-btn" class="hidden rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-500 hover:bg-slate-50">Limpiar</button>
+      <button data-action="open-settings" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50">
+        <i data-lucide="key-round" class="h-4 w-4"></i><span id="key-status">Configurar clave</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- PANEL DE AJUSTES -->
+  <div id="settings" class="hidden border-t border-slate-200 bg-slate-50">
+    <div class="mx-auto max-w-6xl px-5 py-4">
+      <div class="rounded-xl border border-slate-200 bg-white p-4">
+        <div class="flex items-center gap-2 text-sm font-semibold text-slate-800">
+          <i data-lucide="key-round" class="h-4 w-4 text-slate-500"></i> Clave de API de Anthropic
+        </div>
+        <p class="mt-1 text-xs text-slate-500">Se guarda solo en este navegador (localStorage). No se sube a GitHub ni se comparte. Obtén tu clave en <a href="https://console.anthropic.com/settings/keys" target="_blank" class="text-blue-600 underline">console.anthropic.com</a>.</p>
+        <div class="mt-3 flex flex-wrap items-end gap-3">
+          <div class="flex-1 min-w-[260px]">
+            <label class="text-[11px] font-medium uppercase tracking-wide text-slate-400">API Key</label>
+            <input id="api-key" type="password" placeholder="sk-ant-..." class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm mono focus:border-blue-400 focus:outline-none" />
+          </div>
+          <div>
+            <label class="text-[11px] font-medium uppercase tracking-wide text-slate-400">Modelo</label>
+            <select id="model" class="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-400 focus:outline-none">
+              <option value="claude-sonnet-4-6">Sonnet 4.6 · equilibrado</option>
+              <option value="claude-haiku-4-5-20251001">Haiku 4.5 · rápido y económico</option>
+              <option value="claude-opus-4-8">Opus 4.8 · máxima precisión</option>
+            </select>
+          </div>
+          <button data-action="save-key" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800">Guardar</button>
+          <span id="save-msg" class="text-xs text-emerald-600"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="mx-auto max-w-6xl px-5 py-6">
+  <!-- ZONA DE CARGA -->
+  <div id="dropzone" data-action="pick-file" class="group cursor-pointer rounded-2xl border-2 border-dashed border-slate-300 bg-white px-6 py-10 text-center transition hover:border-slate-400">
+    <input id="file-input" type="file" accept="application/pdf" multiple class="hidden" />
+    <div class="mx-auto grid h-12 w-12 place-items-center rounded-full bg-slate-100 text-slate-500 group-hover:bg-blue-100 group-hover:text-blue-600">
+      <i data-lucide="upload" class="h-6 w-6"></i>
+    </div>
+    <p class="mt-3 text-sm font-medium text-slate-700">Arrastra pólizas en PDF aquí, o haz clic para elegir</p>
+    <p class="mt-1 text-xs text-slate-400">Puedes subir varias a la vez · cada una se analiza por separado</p>
+  </div>
+
+  <div id="results"></div>
+</main>
+
+<footer class="mx-auto max-w-6xl px-5 pb-8 pt-2 text-center text-xs text-slate-400">
+  La extracción es asistida por IA. Verifica siempre los datos críticos contra el condicionado original antes de tomar decisiones.
+</footer>
+
+<script>
+/* ============================================================
+   Lupa de Pólizas — versión HTML standalone (GitHub Pages)
+   Patrón "trae tu propia clave": la API key vive solo en el navegador.
+   ============================================================ */
+
+const LS_KEY = "lupa_anthropic_key";
+const LS_MODEL = "lupa_model";
+
+const EXTRACTION_PROMPT = `Eres un analista experto en seguros de Perú. Lee la póliza adjunta y devuelve ÚNICAMENTE un objeto JSON válido (sin markdown, sin texto antes ni después) con esta estructura exacta y en español:
+
+{
+  "tipoPoliza": "categoría corta, ej: Vehicular, Multiriesgo, Vida Grupo, SCTR, Responsabilidad Civil, Transportes, Deshonestidad, etc.",
+  "compania": "aseguradora que emite (Rímac, La Positiva, Pacífico, Mapfre, Qualitas, etc.)",
+  "numeroPoliza": "número/código de póliza",
+  "moneda": "PEN o USD u otra",
+  "vigencia": { "inicio": "YYYY-MM-DD o texto", "fin": "YYYY-MM-DD o texto" },
+  "contratante": "tomador/contratante",
+  "asegurado": "asegurado titular",
+  "bienesAsegurados": ["bienes o personas aseguradas, frases cortas"],
+  "sumaAseguradaTotal": "suma asegurada total con moneda si aplica",
+  "prima": {
+    "esCotizacion": "true si el documento es un slip/cotización, false si es póliza emitida",
+    "primaNeta": "prima neta/comercial sin impuestos, con moneda",
+    "derechoEmision": "derecho de emisión o vacío",
+    "igv": "IGV (18% en Perú) o vacío",
+    "primaTotal": "prima total a pagar con moneda — el dato MÁS importante",
+    "tasa": "tasa de la prima en % si aparece, ej: 0.45%",
+    "formaPago": "contado, n° de cuotas o financiamiento"
+  },
+  "coberturas": [{ "nombre": "nombre corto", "detalle": "1 frase", "sumaAsegurada": "monto o vacío", "deducible": "deducible o vacío" }],
+  "exclusiones": ["exclusiones principales, frases cortas"],
+  "garantias": ["garantías/condiciones que debe cumplir el asegurado"],
+  "aspectosRelevantes": ["puntos críticos que NO deben pasarse por alto: deducibles altos, cláusulas de cobranza, infraseguro, sublímites, condiciones de aviso de siniestro, etc."],
+  "confianza": "alta | media | baja",
+  "notas": "vacío, o nota corta si el PDF es ilegible/parcial/escaneado"
+}
+
+Reglas:
+- Extrae SIEMPRE el costo del seguro. La prima total a pagar es prioritaria; incluye también prima neta, IGV, derecho de emisión, tasa y forma de pago si aparecen.
+- Si el documento es un slip de cotización con varias opciones de aseguradora, usa la opción principal/recomendada en "prima" y menciona las demás primas en "aspectosRelevantes".
+- Prioriza lo más relevante. Frases breves.
+- Si un dato no aparece, usa "" o [].
+- No inventes. Si algo es ambiguo, refléjalo en "notas" y baja la "confianza".
+- Responde solo con el JSON.`;
+
+/* ---------- estado ---------- */
+const state = {
+  policies: [],
+  view: "individual",
+  selected: [],
+  highlight: true,
+  summary: "",
+  summaryStatus: "idle",
+};
+let counter = 0;
+const ACCENTS = ["blue", "violet", "teal", "fuchsia", "cyan", "indigo"];
+
+/* ---------- utilidades ---------- */
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const norm = (s) => (s || "").toLowerCase().trim().replace(/\s+/g, " ");
+
+const fileToBase64 = (file) => new Promise((res, rej) => {
+  const r = new FileReader();
+  r.onload = () => res(String(r.result).split(",")[1]);
+  r.onerror = () => rej(new Error("No se pudo leer el archivo"));
+  r.readAsDataURL(file);
+});
+
+function extractJson(text) {
+  if (!text) throw new Error("Respuesta vacía");
+  let t = text.replace(/```json/gi, "").replace(/```/g, "").trim();
+  const a = t.indexOf("{"), b = t.lastIndexOf("}");
+  if (a === -1 || b === -1) throw new Error("La respuesta no contenía JSON");
+  return JSON.parse(t.slice(a, b + 1));
+}
+
+function getKey() { return localStorage.getItem(LS_KEY) || ""; }
+function getModel() { return localStorage.getItem(LS_MODEL) || "claude-sonnet-4-6"; }
+
+async function callClaude(content, maxTokens) {
+  const key = getKey();
+  if (!key) throw new Error("Falta la clave de API. Haz clic en «Configurar clave».");
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-api-key": key,
+      "anthropic-version": "2023-06-01",
+      "anthropic-dangerous-direct-browser-access": "true",
+    },
+    body: JSON.stringify({ model: getModel(), max_tokens: maxTokens, messages: [{ role: "user", content }] }),
+  });
+  if (!res.ok) {
+    let msg = "Error de la API (" + res.status + ")";
+    try { const e = await res.json(); if (e?.error?.message) msg += ": " + e.error.message; } catch {}
+    if (res.status === 401) msg = "Clave inválida o sin permisos (401). Revisa tu API key.";
+    throw new Error(msg);
+  }
+  const data = await res.json();
+  return (data.content || []).map((b) => (b.type === "text" ? b.text : "")).filter(Boolean).join("\n");
+}
+
+function vigenciaEstado(fin) {
+  if (!fin) return null;
+  const d = new Date(fin);
+  if (isNaN(d.getTime())) return null;
+  const dias = Math.ceil((d - new Date()) / 86400000);
+  if (dias < 0) return { label: "Vencida", tone: "rose" };
+  if (dias <= 30) return { label: "Por vencer", tone: "amber" };
+  return { label: "Vigente", tone: "emerald" };
+}
+
+const toneRing = {
+  emerald: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  rose: "bg-rose-50 text-rose-700 ring-rose-200",
+  amber: "bg-amber-50 text-amber-800 ring-amber-200",
+  blue: "bg-blue-50 text-blue-700 ring-blue-200",
+  slate: "bg-slate-100 text-slate-600 ring-slate-200",
+};
+function chip(tone, text, icon) {
+  return `<span class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${toneRing[tone] || toneRing.slate}">${icon ? `<i data-lucide="${icon}" class="h-3.5 w-3.5"></i>` : ""}${esc(text)}</span>`;
+}
+
+/* ---------- análisis de un PDF ---------- */
+async function analyze(id, file) {
+  setStatus(id, "analyzing");
+  try {
+    const b64 = await fileToBase64(file);
+    const raw = await callClaude([
+      { type: "document", source: { type: "base64", media_type: "application/pdf", data: b64 } },
+      { type: "text", text: EXTRACTION_PROMPT },
+    ], 2000);
+    const data = extractJson(raw);
+    const p = state.policies.find((x) => x.id === id);
+    if (p) { p.status = "done"; p.data = data; }
+  } catch (e) {
+    const p = state.policies.find((x) => x.id === id);
+    if (p) { p.status = "error"; p.error = e.message; }
+  }
+  render();
+}
+function setStatus(id, s) {
+  const p = state.policies.find((x) => x.id === id);
+  if (p) { p.status = s; p.error = null; }
+  render();
+}
+
+function addFiles(list) {
+  const pdfs = [...list].filter((f) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf"));
+  if (!pdfs.length) return;
+  if (!getKey()) { openSettings(true); return; }
+  const created = pdfs.map((file) => {
+    const id = ++counter;
+    return { id, file, fileName: file.name, status: "pending", data: null, open: true, accent: ACCENTS[(id - 1) % ACCENTS.length] };
+  });
+  state.policies.push(...created);
+  render();
+  (async () => { for (const p of created) await analyze(p.id, p.file); })();
+}
+
+/* ---------- análisis comparativo IA ---------- */
+async function generateSummary() {
+  const cols = state.policies.filter((p) => p.status === "done" && state.selected.includes(p.id));
+  if (cols.length < 2) return;
+  state.summaryStatus = "loading"; state.summary = ""; render();
+  const slim = cols.map((p) => ({
+    tipo: p.data.tipoPoliza, compania: p.data.compania, moneda: p.data.moneda,
+    suma: p.data.sumaAseguradaTotal, prima: p.data.prima, vigencia: p.data.vigencia,
+    coberturas: (p.data.coberturas || []).map((c) => c.nombre), exclusiones: p.data.exclusiones,
+    garantias: p.data.garantias, aspectos: p.data.aspectosRelevantes,
+  }));
+  const prompt = `Eres un corredor de seguros senior en Perú. Compara estas pólizas (JSON) y escribe un análisis BREVE y accionable en español, con estas secciones tituladas (cada título termina en ":"):
+Resumen:
+Diferencias clave en coberturas:
+Relación precio (prima) vs cobertura:
+Cuál es más amplia y para qué perfil:
+Exclusiones y alertas a vigilar:
+Recomendación:
+Sé concreto, menciona nombres de aseguradora. Compara las primas totales: indica cuál es más económica y cuál ofrece mejor relación precio-cobertura. No repitas todo el JSON.
+
+Pólizas: ${JSON.stringify(slim)}`;
+  try {
+    const raw = await callClaude([{ type: "text", text: prompt }], 1500);
+    state.summary = raw.trim(); state.summaryStatus = "done";
+  } catch (e) {
+    state.summaryStatus = "error"; state.summary = e.message;
+  }
+  render();
+}
+
+/* ============================================================
+   RENDER
+   ============================================================ */
+function render() {
+  renderTabs();
+  const results = document.getElementById("results");
+  if (!state.policies.length) { results.innerHTML = emptyState(); lucide.createIcons(); return; }
+  const done = state.policies.filter((p) => p.status === "done");
+  if (state.view === "comparativo" && done.length >= 2) {
+    results.innerHTML = `<div class="mt-6">${comparativoView(done)}</div>`;
+  } else {
+    results.innerHTML = `<div class="mt-6 grid grid-cols-1 gap-5 lg:grid-cols-2">${state.policies.map(policyCard).join("")}</div>`;
+  }
+  lucide.createIcons();
+}
+
+function renderTabs() {
+  const tabs = document.getElementById("view-tabs");
+  const clearBtn = document.getElementById("clear-btn");
+  const done = state.policies.filter((p) => p.status === "done");
+  if (!state.policies.length) { tabs.classList.add("hidden"); clearBtn.classList.add("hidden"); return; }
+  tabs.classList.remove("hidden"); clearBtn.classList.remove("hidden");
+  const compDisabled = done.length < 2;
+  const btn = (v, label, icon, disabled) => `
+    <button data-action="set-view" data-view="${v}" ${disabled ? "disabled" : ""}
+      class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${state.view === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"} ${disabled ? "cursor-not-allowed opacity-40" : ""}"
+      title="${disabled ? "Necesitas 2+ pólizas analizadas" : ""}">
+      <i data-lucide="${icon}" class="h-4 w-4"></i> ${label}
+    </button>`;
+  tabs.innerHTML = btn("individual", "Individual", "layout-grid", false) + btn("comparativo", "Comparativo", "git-compare-arrows", compDisabled);
+}
+
+function field(icon, label, value, mono) {
+  return `<div class="min-w-0">
+    <div class="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-slate-400"><i data-lucide="${icon}" class="h-3 w-3"></i> ${label}</div>
+    <div class="truncate text-sm text-slate-800 ${mono ? "mono" : ""}" title="${esc(value)}">${value ? esc(value) : "—"}</div>
+  </div>`;
+}
+
+function primaStrip(d) {
+  const pr = (d && d.prima) || {};
+  if (!(pr.primaTotal || pr.primaNeta || pr.tasa || pr.formaPago || pr.igv)) return "";
+  const small = (label, val) => val ? `<div><div class="text-[10px] uppercase tracking-wide text-slate-400">${label}</div><div class="text-xs mono text-slate-200">${esc(val)}</div></div>` : "";
+  return `<div class="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl bg-slate-900 px-4 py-3">
+    <div class="mr-2">
+      <div class="flex items-center gap-1 text-[10px] uppercase tracking-wide text-slate-400"><i data-lucide="receipt" class="h-3 w-3"></i> Prima total</div>
+      <div class="text-lg font-semibold mono text-white">${pr.primaTotal ? esc(pr.primaTotal) : "—"}</div>
+    </div>
+    ${small("Prima neta", pr.primaNeta)}
+    ${small("IGV", pr.igv)}
+    ${small("D. emisión", pr.derechoEmision)}
+    ${small("Tasa", pr.tasa)}
+    ${small("Forma de pago", pr.formaPago)}
+  </div>`;
+}
+
+function listBlock(title, items, icon, tone) {
+  if (!items || !items.length) return "";
+  const dot = { emerald: "bg-emerald-500", rose: "bg-rose-500", amber: "bg-amber-500", blue: "bg-blue-500" }[tone] || "bg-slate-400";
+  return `<div>
+    <div class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-${tone}-600"><i data-lucide="${icon}" class="h-3.5 w-3.5"></i> ${title}</div>
+    <ul class="mt-2 space-y-1.5">${items.map((it) => `<li class="flex gap-2 text-sm text-slate-700"><span class="mt-1.5 h-1.5 w-1.5 flex-none rounded-full ${dot}"></span><span>${esc(typeof it === "string" ? it : it.nombre)}</span></li>`).join("")}</ul>
+  </div>`;
+}
+
+function policyCard(p) {
+  const d = p.data;
+  const esCotiz = !!(d && (d.prima?.esCotizacion === true || d.prima?.esCotizacion === "true"));
+  const estado = d ? vigenciaEstado(d?.vigencia?.fin) : null;
+  let head;
+  if (p.status === "done" && d) {
+    head = `<h3 class="text-lg font-semibold tracking-tight text-slate-900">${esc(d.tipoPoliza || "Póliza")}</h3>
+      ${d.compania ? chip("blue", d.compania, "building-2") : ""}
+      ${esCotiz ? chip("violet", "Cotización", "calculator") : ""}
+      ${estado ? chip(estado.tone, estado.label, "calendar") : ""}`;
+  } else {
+    const t = p.status === "analyzing" ? "Analizando…" : p.status === "error" ? "No se pudo analizar" : "En cola";
+    head = `<h3 class="text-lg font-semibold tracking-tight text-slate-400">${t}</h3>`;
+  }
+
+  let body = "";
+  if (p.status === "analyzing") {
+    body = `<div class="flex items-center gap-2 px-5 py-6 text-sm text-slate-500"><i data-lucide="loader-2" class="h-4 w-4 animate-spin"></i> Leyendo el documento y extrayendo coberturas…</div>`;
+  } else if (p.status === "error") {
+    body = `<div class="m-5 flex items-start gap-2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-inset ring-rose-200">
+      <i data-lucide="file-warning" class="mt-0.5 h-4 w-4 flex-none"></i>
+      <div>${esc(p.error || "Error desconocido.")} <button data-action="retry" data-id="${p.id}" class="font-semibold underline">Reintentar</button></div></div>`;
+  } else if (p.status === "done" && d) {
+    const aspectos = (d.aspectosRelevantes || []).length ? `
+      <div class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
+        <div class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-amber-700"><i data-lucide="alert-triangle" class="h-3.5 w-3.5"></i> No pasar por alto</div>
+        <ul class="mt-2 space-y-1.5">${d.aspectosRelevantes.map((a) => `<li class="flex gap-2 text-sm text-amber-900"><i data-lucide="alert-triangle" class="mt-0.5 h-3.5 w-3.5 flex-none text-amber-500"></i><span>${esc(a)}</span></li>`).join("")}</ul>
+      </div>` : "";
+
+    const coberturas = (d.coberturas || []).length ? `
+      <div>
+        <div class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-emerald-600"><i data-lucide="shield-check" class="h-3.5 w-3.5"></i> Coberturas principales</div>
+        <div class="mt-2 space-y-2">${d.coberturas.map((c) => `
+          <div class="rounded-lg border border-emerald-100 bg-emerald-50/50 px-3 py-2">
+            <div class="flex items-start justify-between gap-2"><span class="text-sm font-medium text-slate-800">${esc(c.nombre)}</span>${c.sumaAsegurada ? `<span class="mono text-xs text-emerald-700">${esc(c.sumaAsegurada)}</span>` : ""}</div>
+            ${c.detalle ? `<p class="text-xs text-slate-500">${esc(c.detalle)}</p>` : ""}
+            ${c.deducible ? `<p class="text-xs text-slate-500">Deducible: <span class="mono">${esc(c.deducible)}</span></p>` : ""}
+          </div>`).join("")}</div>
+      </div>` : "";
+
+    const detalle = p.open ? `
+      <div class="mt-4 space-y-5">
+        ${listBlock("Bienes / personas aseguradas", d.bienesAsegurados, "boxes", "blue")}
+        ${coberturas}
+        ${listBlock("Exclusiones", d.exclusiones, "ban", "rose")}
+        ${listBlock("Garantías / condiciones", d.garantias, "clipboard-list", "amber")}
+        ${d.notas ? `<p class="flex items-start gap-2 rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-500"><i data-lucide="scan-line" class="mt-0.5 h-3.5 w-3.5 flex-none"></i> ${esc(d.notas)}</p>` : ""}
+      </div>` : "";
+
+    body = `<div class="px-5 pb-5">
+      <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-3">
+        ${field("hash", "N° Póliza", d.numeroPoliza, true)}
+        ${field("user", "Asegurado", d.asegurado || d.contratante)}
+        ${field("badge-dollar-sign", "Suma asegurada", d.sumaAseguradaTotal, true)}
+        ${field("calendar", "Inicio", d?.vigencia?.inicio, true)}
+        ${field("calendar", "Fin", d?.vigencia?.fin, true)}
+        ${field("badge-dollar-sign", "Moneda", d.moneda, true)}
+      </dl>
+      ${primaStrip(d)}
+      ${aspectos}
+      <button data-action="toggle" data-id="${p.id}" class="mt-4 flex w-full items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">
+        <span>Detalle de coberturas, exclusiones y garantías</span>
+        <i data-lucide="chevron-down" class="h-4 w-4 transition-transform ${p.open ? "rotate-180" : ""}"></i>
+      </button>
+      ${detalle}
+    </div>`;
+  }
+
+  return `<div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div class="h-1 w-full bg-${p.accent}-500"></div>
+    <div class="flex items-start justify-between gap-3 px-5 pt-4">
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-slate-500"><i data-lucide="file-text" class="h-3.5 w-3.5"></i> ${esc(p.fileName)}</div>
+        <div class="mt-1.5 flex flex-wrap items-center gap-2">${head}</div>
+      </div>
+      <div class="flex flex-none items-center gap-1">
+        ${p.status === "error" ? `<button data-action="retry" data-id="${p.id}" title="Reintentar" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><i data-lucide="refresh-cw" class="h-4 w-4"></i></button>` : ""}
+        <button data-action="remove" data-id="${p.id}" title="Quitar" class="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"><i data-lucide="x" class="h-4 w-4"></i></button>
+      </div>
+    </div>
+    ${body}
+  </div>`;
+}
+
+/* ---------- comparativo ---------- */
+function buildUnion(cols, key, getName) {
+  const map = new Map();
+  cols.forEach((p) => (p.data?.[key] || []).forEach((it) => {
+    const name = getName(it); const k = norm(name);
+    if (!k) return;
+    if (!map.has(k)) map.set(k, { label: name, has: new Set() });
+    map.get(k).has.add(p.id);
+  }));
+  return [...map.values()];
+}
+
+function matrix(title, icon, tone, rows, cols) {
+  if (!rows.length) return "";
+  const headCols = cols.map((p) => `<th class="w-28 px-2 py-2 text-center"><span class="inline-flex items-center gap-1 text-[11px] font-semibold text-${p.accent}-700"><span class="h-1.5 w-1.5 rounded-full bg-${p.accent}-500"></span><span class="max-w-[80px] truncate">${esc(p.data?.compania || p.fileName)}</span></span></th>`).join("");
+  const body = rows.map((r) => {
+    const count = cols.filter((p) => r.has.has(p.id)).length;
+    const partial = state.highlight && count > 0 && count < cols.length;
+    const cells = cols.map((p) => `<td class="w-28 px-4 py-2.5 text-center">${r.has.has(p.id) ? `<i data-lucide="circle-check" class="mx-auto h-4 w-4 text-${tone}-500"></i>` : `<i data-lucide="circle-slash" class="mx-auto h-4 w-4 text-slate-300"></i>`}</td>`).join("");
+    return `<tr class="border-b border-slate-100 last:border-0 ${partial ? "bg-amber-50/60" : ""}"><td class="px-4 py-2.5 text-slate-700"><span class="capitalize">${esc(r.label)}</span></td>${cells}</tr>`;
+  }).join("");
+  return `<div class="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+    <div class="flex items-center gap-2 border-b border-slate-200 px-4 py-3 text-sm font-semibold text-${tone}-700"><i data-lucide="${icon}" class="h-4 w-4"></i> ${title} <span class="text-xs font-normal text-slate-400">(${rows.length})</span></div>
+    <table class="w-full border-collapse text-sm"><thead><tr class="border-b border-slate-100 bg-slate-50/60"><th class="px-4 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-400">Ítem</th>${headCols}</tr></thead><tbody>${body}</tbody></table>
+  </div>`;
+}
+
+function comparativoView(done) {
+  if (!state.selected.length) state.selected = done.map((p) => p.id);
+  const cols = done.filter((p) => state.selected.includes(p.id));
+
+  const selector = done.map((p) => {
+    const on = state.selected.includes(p.id);
+    return `<button data-action="toggle-policy" data-id="${p.id}" class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ring-1 transition ${on ? `bg-${p.accent}-50 text-${p.accent}-700 ring-${p.accent}-200` : "bg-white text-slate-400 ring-slate-200 line-through"}">
+      <span class="h-2 w-2 rounded-full bg-${p.accent}-500"></span>${esc(p.data?.compania || p.fileName)}</button>`;
+  }).join("");
+
+  const header = `<div class="flex flex-wrap items-center gap-2">
+    <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Pólizas:</span>${selector}
+    <label class="ml-auto flex cursor-pointer items-center gap-2 text-xs text-slate-500">
+      <input type="checkbox" data-action="toggle-highlight" ${state.highlight ? "checked" : ""} class="h-3.5 w-3.5 rounded border-slate-300"> Resaltar diferencias
+    </label></div>`;
+
+  if (cols.length < 2) {
+    return `<div class="space-y-6">${header}<div class="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-8 text-center text-sm text-slate-500">Selecciona al menos 2 pólizas para comparar.</div></div>`;
+  }
+
+  const attrRows = [
+    ["Tipo", (d) => d.tipoPoliza], ["Aseguradora", (d) => d.compania],
+    ["N° Póliza", (d) => d.numeroPoliza, true], ["Asegurado", (d) => d.asegurado || d.contratante],
+    ["Moneda", (d) => d.moneda, true], ["Suma asegurada", (d) => d.sumaAseguradaTotal, true],
+    ["Prima total", (d) => d.prima?.primaTotal, true], ["Tasa", (d) => d.prima?.tasa, true],
+    ["Forma de pago", (d) => d.prima?.formaPago],
+    ["Vigencia", (d) => [d?.vigencia?.inicio, d?.vigencia?.fin].filter(Boolean).join(" → "), true],
+  ];
+  const headCells = cols.map((p) => `<th class="min-w-[160px] px-4 py-3 text-left"><div class="flex items-center gap-1.5 text-xs font-semibold text-${p.accent}-700"><span class="h-2 w-2 rounded-full bg-${p.accent}-500"></span>${esc(p.data?.compania || p.fileName)}</div></th>`).join("");
+  const rows = attrRows.map(([label, fn, mono]) => {
+    const vals = cols.map((p) => fn(p.data) || "—");
+    const diff = state.highlight && new Set(vals.map(norm)).size > 1;
+    const cells = vals.map((v) => `<td class="px-4 py-2.5 align-top ${mono ? "mono text-xs " : ""}${diff ? "bg-amber-50 text-slate-900" : "text-slate-700"}">${esc(v)}</td>`).join("");
+    return `<tr class="border-b border-slate-100 last:border-0"><td class="sticky left-0 z-10 bg-white px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">${label}</td>${cells}</tr>`;
+  }).join("");
+  const attrTable = `<div class="overflow-x-auto rounded-2xl border border-slate-200 bg-white"><table class="w-full border-collapse text-sm">
+    <thead><tr class="border-b border-slate-200 bg-slate-50"><th class="sticky left-0 z-10 bg-slate-50 px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-400">Atributo</th>${headCells}</tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
+
+  const cob = matrix("Coberturas", "shield-check", "emerald", buildUnion(cols, "coberturas", (c) => c.nombre), cols);
+  const exc = matrix("Exclusiones", "ban", "rose", buildUnion(cols, "exclusiones", (c) => c), cols);
+
+  let summaryBlock = "";
+  if (state.summaryStatus === "error") summaryBlock = `<p class="mt-3 text-sm text-rose-600">${esc(state.summary || "No se pudo generar el análisis.")}</p>`;
+  else if (state.summary) {
+    const lines = state.summary.split("\n").filter((l) => l.trim()).map((line) => {
+      const clean = esc(line.replace(/\*\*/g, ""));
+      const isHead = !/^(#|\d+[\.\)]|[-•])/.test(line.trim()) && line.trim().endsWith(":");
+      return isHead ? `<p class="font-semibold text-slate-900">${clean}</p>` : `<p class="text-slate-700">${clean.replace(/^[-•]\s*/, "• ")}</p>`;
+    }).join("");
+    summaryBlock = `<div class="mt-4 space-y-2 border-t border-slate-200 pt-4 text-sm leading-relaxed text-slate-700">${lines}</div>`;
+  }
+  const aiBlock = `<div class="rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 to-white p-5">
+    <div class="flex items-center justify-between gap-3">
+      <div><div class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-violet-600"><i data-lucide="sparkles" class="h-3.5 w-3.5"></i> Lectura de corredor</div>
+      <p class="mt-1 text-sm text-slate-500">Síntesis con IA: diferencias clave, amplitud de cobertura y alertas.</p></div>
+      <button data-action="gen-summary" ${state.summaryStatus === "loading" ? "disabled" : ""} class="inline-flex flex-none items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60">
+        <i data-lucide="${state.summaryStatus === "loading" ? "loader-2" : "sparkles"}" class="h-4 w-4 ${state.summaryStatus === "loading" ? "animate-spin" : ""}"></i> ${state.summary ? "Regenerar" : "Generar análisis"}
+      </button>
+    </div>${summaryBlock}</div>`;
+
+  return `<div class="space-y-6">${header}${attrTable}${cob}${exc}${aiBlock}</div>`;
+}
+
+function emptyState() {
+  const items = [
+    ["shield-check", "Coberturas", "Qué protege realmente la póliza", "emerald"],
+    ["ban", "Exclusiones", "Lo que NO está cubierto", "rose"],
+    ["clipboard-list", "Garantías", "Condiciones que obligan al asegurado", "amber"],
+    ["alert-triangle", "Alertas", "Lo que no debe pasarse por alto", "blue"],
+  ];
+  return `<div class="mt-8"><div class="grid grid-cols-2 gap-4 lg:grid-cols-4">${items.map(([i, t, d, tone]) => `
+    <div class="rounded-2xl border border-slate-200 bg-white p-4"><div class="grid h-9 w-9 place-items-center rounded-lg bg-${tone}-50 text-${tone}-600"><i data-lucide="${i}" class="h-5 w-5"></i></div>
+    <p class="mt-3 text-sm font-semibold text-slate-800">${t}</p><p class="text-xs text-slate-500">${d}</p></div>`).join("")}</div>
+    <p class="mt-6 text-center text-sm text-slate-400">Tipo de póliza · aseguradora · vigencia · asegurados · sumas · deducibles — todo extraído automáticamente.</p></div>`;
+}
+
+/* ---------- ajustes ---------- */
+function openSettings(force) {
+  const s = document.getElementById("settings");
+  if (force) s.classList.remove("hidden");
+  else s.classList.toggle("hidden");
+}
+function refreshKeyStatus() {
+  document.getElementById("key-status").textContent = getKey() ? "Clave configurada ✓" : "Configurar clave";
+}
+
+/* ============================================================
+   EVENTOS
+   ============================================================ */
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-action]");
+  if (!el) return;
+  const a = el.dataset.action;
+  const id = el.dataset.id ? Number(el.dataset.id) : null;
+  switch (a) {
+    case "pick-file": document.getElementById("file-input").click(); break;
+    case "open-settings": openSettings(); break;
+    case "save-key": {
+      const k = document.getElementById("api-key").value.trim();
+      localStorage.setItem(LS_KEY, k);
+      localStorage.setItem(LS_MODEL, document.getElementById("model").value);
+      refreshKeyStatus();
+      const msg = document.getElementById("save-msg"); msg.textContent = "Guardado";
+      setTimeout(() => (msg.textContent = ""), 2000);
+      break;
+    }
+    case "set-view": if (!el.disabled) { state.view = el.dataset.view; render(); } break;
+    case "clear-all": state.policies = []; state.selected = []; state.summary = ""; state.summaryStatus = "idle"; render(); break;
+    case "retry": { const p = state.policies.find((x) => x.id === id); if (p) analyze(id, p.file); break; }
+    case "remove": state.policies = state.policies.filter((x) => x.id !== id); state.selected = state.selected.filter((x) => x !== id); render(); break;
+    case "toggle": { const p = state.policies.find((x) => x.id === id); if (p) { p.open = !p.open; render(); } break; }
+    case "toggle-policy": state.selected = state.selected.includes(id) ? state.selected.filter((x) => x !== id) : [...state.selected, id]; render(); break;
+    case "gen-summary": generateSummary(); break;
+  }
+});
+document.addEventListener("change", (e) => {
+  if (e.target.dataset.action === "toggle-highlight") { state.highlight = e.target.checked; render(); }
+});
+
+// archivos
+document.getElementById("file-input").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
+const dz = document.getElementById("dropzone");
+dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("border-blue-400", "bg-blue-50"); });
+dz.addEventListener("dragleave", () => dz.classList.remove("border-blue-400", "bg-blue-50"));
+dz.addEventListener("drop", (e) => { e.preventDefault(); dz.classList.remove("border-blue-400", "bg-blue-50"); addFiles(e.dataTransfer.files); });
+
+// init
+document.getElementById("api-key").value = getKey();
+document.getElementById("model").value = getModel();
+refreshKeyStatus();
+render();
+lucide.createIcons();
+</script>
+</body>
+</html>
